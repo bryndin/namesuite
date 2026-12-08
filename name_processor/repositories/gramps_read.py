@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Generator
 
+from gramps.gen.errors import HandleError
+
 from name_processor.repositories.person import GrampsPersonProxy
 
 if TYPE_CHECKING:
@@ -45,15 +47,26 @@ class GrampsReadRepository:
     # ==========================================
     def _get_person_from_handle(self, handle: str) -> Person | None:
         """Returns a Person object from its handle, or None if not found."""
-        return self._db.get_person_from_handle(handle)
+        # Gramps raises HandleError for missing/deleted handles (e.g., stale cached
+        # references during a multi-signal merge transaction before family-update fires).
+        try:
+            return self._db.get_person_from_handle(handle)
+        except HandleError:
+            return None
 
     def _get_family_from_handle(self, handle: str) -> Family | None:
         """Returns a Family object from its handle, or None if not found."""
-        return self._db.get_family_from_handle(handle)
+        try:
+            return self._db.get_family_from_handle(handle)
+        except HandleError:
+            return None
 
     def _get_event_from_handle(self, handle: str) -> Event | None:
         """Returns an Event object from its handle, or None if not found."""
-        return self._db.get_event_from_handle(handle)
+        try:
+            return self._db.get_event_from_handle(handle)
+        except HandleError:
+            return None
 
     # ==========================================
     # Person Operations

@@ -136,7 +136,11 @@ def mock_gramps() -> MagicMock:
     class WindowActiveError(Exception):
         pass
 
+    class HandleError(Exception):
+        pass
+
     gramps_gen_errors_mock.WindowActiveError = WindowActiveError
+    gramps_gen_errors_mock.HandleError = HandleError
 
     # Configure tool mock
     class MockTool:

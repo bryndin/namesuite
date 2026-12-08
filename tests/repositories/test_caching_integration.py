@@ -4,6 +4,8 @@ import unittest
 from typing import Callable
 from unittest.mock import Mock
 
+from gramps.gen.errors import HandleError
+
 from name_processor.repositories.entity_cache import EntityCache
 from name_processor.repositories.caching_read import CachingReadRepository
 from name_processor.repositories.invalidation import InvalidationSignalManager
@@ -122,6 +124,60 @@ class TestCachingIntegration(unittest.TestCase):
 
         self.assertEqual(self.cache.person_count, 0)
         self.assertEqual(self.cache.family_count, 1)
+
+    def test_merge_stale_family_cache_with_deleted_sibling_handle(self) -> None:
+        """Simulates a merge where person-update fires before family-update.
+
+        The cached Family still lists the merged-away sibling's handle, which has
+        already been deleted from SQLite (raising HandleError on lookup).
+        """
+        mock_active = Mock()
+        mock_active.get_parent_family_handle_list.return_value = ["fam1"]
+
+        ref_active = Mock()
+        ref_active.ref = "active_p"
+        ref_merged_away = Mock()
+        ref_merged_away.ref = "merged_away_p"
+
+        mock_family_before_merge = Mock()
+        mock_family_before_merge.get_child_ref_list.return_value = [
+            ref_active,
+            ref_merged_away,
+        ]
+        mock_family_after_merge = Mock()
+        mock_family_after_merge.get_child_ref_list.return_value = [ref_active]
+
+        # Populate caches before merge
+        self.mock_db.get_person_from_handle.side_effect = lambda h: (
+            mock_active if h == "active_p" else None
+        )
+        self.mock_db.get_family_from_handle.return_value = mock_family_before_merge
+        self.assertEqual(
+            self.read_repo.get_siblings_handles("active_p"), ["merged_away_p"]
+        )
+
+        # Merge commits to DB: merged_away_p is deleted and fam1 is updated in DB,
+        # then person-update fires BEFORE family-update.
+        def post_merge_get_person(handle: str) -> Mock:
+            if handle == "active_p":
+                return mock_active
+            raise HandleError(f"Handle {handle} not found")
+
+        self.mock_db.get_person_from_handle.side_effect = post_merge_get_person
+        self.mock_db.get_family_from_handle.return_value = mock_family_after_merge
+
+        self.connected_signals["person-update"](["active_p"])
+
+        # Reading siblings during person-update hits stale cached fam1 -> HandleError
+        # is caught and returns None without crashing or caching the missing handle.
+        sibling_handles = self.read_repo.get_siblings_handles("active_p")
+        self.assertEqual(sibling_handles, ["merged_away_p"])
+        self.assertIsNone(self.read_repo.get_person("merged_away_p"))
+        self.assertEqual(self.read_repo.get_siblings("active_p"), [])
+
+        # Once family-update fires, stale fam1 is invalidated and fresh family is read.
+        self.connected_signals["family-update"](["fam1"])
+        self.assertEqual(self.read_repo.get_siblings_handles("active_p"), [])
 
 
 if __name__ == "__main__":

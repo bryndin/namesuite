@@ -3,6 +3,8 @@ from __future__ import annotations
 import unittest
 from unittest.mock import Mock, patch, MagicMock
 
+from gramps.gen.errors import HandleError
+
 from name_processor.repositories.gramps_write import (
     is_patronymic_origin,
     update_or_add_patronymic,
@@ -199,6 +201,42 @@ class TestGrampsWriteRepository(unittest.TestCase):
         with self.assertRaises(ValueError) as context:
             self.write_repo.apply_first_name_correction(
                 mock_txn, "bad_handle", "NewName"
+            )
+
+        self.assertIn("bad_handle", str(context.exception))
+
+    @patch("name_processor.repositories.gramps_write.DbTxn")
+    def test_apply_first_name_correction_raises_value_error_on_handle_error(
+        self, mock_dbtxn
+    ):
+        """Test apply_first_name_correction converts HandleError into ValueError."""
+        mock_txn = MagicMock()
+        mock_dbtxn.return_value.__enter__.return_value = mock_txn
+        self.mock_db.get_person_from_handle.side_effect = HandleError(
+            "Handle bad_handle not found"
+        )
+
+        with self.assertRaises(ValueError) as context:
+            self.write_repo.apply_first_name_correction(
+                mock_txn, "bad_handle", "NewName"
+            )
+
+        self.assertIn("bad_handle", str(context.exception))
+
+    @patch("name_processor.repositories.gramps_write.DbTxn")
+    def test_apply_patronymic_correction_raises_value_error_on_handle_error(
+        self, mock_dbtxn
+    ):
+        """Test apply_patronymic_correction converts HandleError into ValueError."""
+        mock_txn = MagicMock()
+        mock_dbtxn.return_value.__enter__.return_value = mock_txn
+        self.mock_db.get_person_from_handle.side_effect = HandleError(
+            "Handle bad_handle not found"
+        )
+
+        with self.assertRaises(ValueError) as context:
+            self.write_repo.apply_patronymic_correction(
+                mock_txn, "bad_handle", "Ivanovich"
             )
 
         self.assertIn("bad_handle", str(context.exception))

@@ -3,6 +3,8 @@ from __future__ import annotations
 import unittest
 from unittest.mock import Mock, patch
 
+from gramps.gen.errors import HandleError
+
 from name_processor.repositories.gramps_read import GrampsReadRepository
 
 
@@ -193,6 +195,61 @@ class TestGrampsReadRepository(unittest.TestCase):
         result = self.read_repo.is_protected_by_alias(mock_person, "John")
 
         self.assertFalse(result)
+
+    def test_get_person_returns_none_on_handle_error(self) -> None:
+        """Test that get_person catches Gramps HandleError and returns None."""
+        self.mock_db.get_person_from_handle.side_effect = HandleError(
+            "Handle missing_p not found"
+        )
+        self.assertIsNone(self.read_repo.get_person("missing_p"))
+
+    def test_get_family_returns_none_on_handle_error(self) -> None:
+        """Test that get_family catches Gramps HandleError and returns None."""
+        self.mock_db.get_family_from_handle.side_effect = HandleError(
+            "Handle missing_f not found"
+        )
+        self.assertIsNone(self.read_repo.get_family("missing_f"))
+
+    def test_get_event_returns_none_on_handle_error(self) -> None:
+        """Test that get_event catches Gramps HandleError and returns None."""
+        self.mock_db.get_event_from_handle.side_effect = HandleError(
+            "Handle missing_e not found"
+        )
+        self.assertIsNone(self.read_repo.get_event("missing_e"))
+
+    def test_get_siblings_skips_deleted_sibling_handle(self) -> None:
+        """Test that get_siblings skips a sibling whose handle raises HandleError."""
+        person_handle = "person1"
+        deleted_sibling_handle = "deleted_sibling"
+        valid_sibling_handle = "valid_sibling"
+        mock_person = Mock()
+        mock_valid_sibling = Mock()
+
+        def get_person_side_effect(handle: str) -> Mock:
+            if handle == person_handle:
+                return mock_person
+            if handle == valid_sibling_handle:
+                return mock_valid_sibling
+            raise HandleError(f"Handle {handle} not found")
+
+        self.mock_db.get_person_from_handle.side_effect = get_person_side_effect
+        mock_person.get_parent_family_handle_list.return_value = ["family1"]
+
+        mock_family = Mock()
+        ref_deleted = Mock()
+        ref_deleted.ref = deleted_sibling_handle
+        ref_valid = Mock()
+        ref_valid.ref = valid_sibling_handle
+        mock_family.get_child_ref_list.return_value = [ref_deleted, ref_valid]
+        self.mock_db.get_family_from_handle.return_value = mock_family
+
+        with patch(
+            "name_processor.repositories.gramps_read.GrampsPersonProxy"
+        ) as mock_proxy_class:
+            result = self.read_repo.get_siblings(person_handle)
+
+            self.assertEqual(len(result), 1)
+            mock_proxy_class.assert_called_once_with(mock_valid_sibling)
 
 
 if __name__ == "__main__":
